@@ -83,7 +83,7 @@ def rules_write(
             conn.commit()
             return {
                 "action": "add", "rule": _public(row), "line": store.line(row),
-                "doc": mirror,
+                "doc": mirror, "file": store.write_render_file(conn),
                 "reaches": _reaches(scope),
             }
         if action == "edit":
@@ -94,13 +94,15 @@ def rules_write(
             mirror = store.sync_to_doc(conn, row)
             conn.commit()
             return {"action": "edit", "superseded": rule_id, "rule": _public(row),
-                    "line": store.line(row), "doc": mirror, "reaches": _reaches(row["scope"])}
+                    "line": store.line(row), "doc": mirror,
+                    "file": store.write_render_file(conn), "reaches": _reaches(row["scope"])}
         if rule_id is None:
             raise store.RuleError("retire needs rule_id")
         ok = store.retire(conn, rule_id, note)
         conn.commit()
         return {"action": "retire", "rule_id": rule_id,
-                "status": "retired" if ok else "was_not_active"}
+                "status": "retired" if ok else "was_not_active",
+                "file": store.write_render_file(conn)}
     raise AssertionError("unreachable")
 
 
@@ -108,7 +110,7 @@ def _reaches(scope: str) -> dict:
     """Where this rule now lands, truthfully: what is automatic and what is not."""
     return {
         "automatic": [
-            "every Claude Code session on the IBLU box, from its next start (SessionStart hook)",
+            "every Claude Code session on the IBLU box, in any folder, from its next start (~/.claude/CLAUDE.md imports the re-rendered rules file)",
             "the Google Doc named by RULES_DOC_ID (appended under 'NEW RULES')",
         ],
         "by_hand": [

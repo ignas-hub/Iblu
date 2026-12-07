@@ -226,7 +226,8 @@ def test_rules_write_add_records_mirrors_and_says_where_it_reaches(monkeypatch):
     assert out["rule"]["id"] == 3
     assert out["line"] == "- 2026-11-24: never ask which remote (why: asked twice)"
     assert out["doc"]["status"] == "appended"
-    assert any("SessionStart" in s for s in out["reaches"]["automatic"])
+    assert any("CLAUDE.md imports" in s for s in out["reaches"]["automatic"])
+    assert out["file"]["status"] == "skipped"  # RULES_RENDER_PATH is empty under pytest
     assert conn.commits == 2
 
 
@@ -277,3 +278,36 @@ def test_render_cli_prints_the_block(monkeypatch, capsys):
     monkeypatch.setattr(store, "_load_active", lambda scope: [_row()])
     assert store.main(["--render", "code"]) == 0
     assert "~/.claude/CLAUDE.md" in capsys.readouterr().out
+
+
+# --------------------------------------------------------------------------- #
+# the rendered file: what ~/.claude/CLAUDE.md imports on the box (2026-12-07)
+# --------------------------------------------------------------------------- #
+def _code_row(**kw):
+    base = {"id": 7, "created_at": datetime(2026, 12, 7, tzinfo=timezone.utc),
+            "text": "Verify before you state.", "kind": "rule", "scope": "code",
+            "context": None, "source": "code", "doc_synced_at": None}
+    base.update(kw)
+    return base
+
+
+def test_write_render_file_writes_the_code_render(tmp_path):
+    target = tmp_path / "rules.md"
+    conn = _FakeConn(rows=[[_code_row()]])
+    res = store.write_render_file(conn, path=str(target))
+    assert res["status"] == "written" and res["rules"] == 1
+    text = target.read_text()
+    assert text == store.render([_code_row()], "code")
+    assert "Verify before you state." in text
+    assert "scope IN ('all', %s)" in conn.sql[0]  # the `code` scope, not everything
+
+
+def test_write_render_file_never_raises(tmp_path):
+    # The directory does not exist: the mirror fails, the write that called it must not.
+    res = store.write_render_file(_FakeConn(rows=[[_code_row()]]),
+                                  path=str(tmp_path / "missing" / "rules.md"))
+    assert res["status"] == "failed" and "reason" in res
+
+
+def test_write_render_file_skips_when_unset():
+    assert store.write_render_file(_FakeConn(), path="")["status"] == "skipped"

@@ -85,8 +85,11 @@ exception. The Secretary space is the *only* Chat space IBLU may ever post to.
 **Corrections supersede, never delete** (D9). A block he has confirmed is
 protected by its `source` (`ping`/`human`), not by its confidence.
 
-**Don't touch:** docker volumes, running containers, `~/Radovi`, `~/.claude`,
-`/home/ignas/iblu/data/`. No `sudo` inside services or timers (`User=ignas`).
+**Don't touch:** docker volumes, running containers, `~/Radovi`,
+`/home/ignas/iblu/data/`, and `~/.claude` / `~/.claude-rc` — except their
+`CLAUDE.md`, which is one line importing `~/.iblu-rules.md`, the file IBLU
+renders from the `rules` table on every rule change (HANDOFF §35). No `sudo`
+inside services or timers (`User=ignas`).
 
 **Anthropic calls:** never pass `temperature` or other sampling params — the
 API returns 400. Opus (`IBLU_CHECK_MODEL`) judges and sense-checks; Sonnet

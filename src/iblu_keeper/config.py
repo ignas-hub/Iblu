@@ -146,6 +146,9 @@ class Settings:
     # `rules_write` is appended under a NEW RULES heading. Not a secret; the
     # doc id of "Claude instructions - the three places to paste".
     rules_doc_id: str = field(default_factory=lambda: os.getenv("RULES_DOC_ID", ""))
+    # RULES_RENDER_PATH (default ~/.iblu-rules.md): the file ~/.claude/CLAUDE.md
+    # imports on this box, re-rendered on every write to the rules table. Read
+    # by store/rules.py at call time, not here, so tests can set it empty.
 
     # --- Multi-account (week 2) ---
     #

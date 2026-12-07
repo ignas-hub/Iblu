@@ -1415,10 +1415,16 @@ IBLU tool that would register my frustration / instructions."
   history) in `tools/rules.py`, store in `store/rules.py`. `rules_write` is
   not in the asking class: it writes a row and reaches no person. The server
   instructions carry the trigger phrases so a chat calls it without asking.
-- **Automatic reach.** The SessionStart hook in `.claude/settings.json` runs
-  `python -m iblu_keeper.store.rules --hook`, which prints the active rules
-  into every Claude Code session on this box. No file under `~/.claude` is
-  touched; sessions are forbidden to write there, and a hook needs no file.
+- **Automatic reach.** Every write to the table (`add`, `edit`, `retire`,
+  from the tool or the CLI) re-renders the `code` rules into
+  `RULES_RENDER_PATH` (default `~/.iblu-rules.md`), and the user-level
+  `~/.claude/CLAUDE.md` and `~/.claude-rc/CLAUDE.md` are one line each:
+  `@/home/ignas/.iblu-rules.md`. So every Claude Code session on this box,
+  in any folder, loads the current rules at start. **Why not a hook:** until
+  2026-12-07 the hook lived only in this repo's `.claude/settings.json`, so
+  three sessions started in `~/automations` and `~/Radovi` got no rules and
+  handed Ignas placeholder commands for a secret. A project hook reaches one
+  project; the import file reaches the machine.
   Each `add` is also appended to the Google Doc in `RULES_DOC_ID` under a
   "NEW RULES" heading (header written once, tracked by `doc_synced_at`).
   The mirror never fails the write; a failed append is reported in the result

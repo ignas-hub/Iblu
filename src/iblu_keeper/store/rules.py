@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import sys
 from datetime import datetime, timezone
 
@@ -255,6 +256,35 @@ def hook_text(rows: list[dict]) -> str:
 
 
 # --------------------------------------------------------------------------- #
+# the rendered file — what ~/.claude/CLAUDE.md imports on this box
+# --------------------------------------------------------------------------- #
+def write_render_file(conn, path: str | None = None) -> dict:
+    """Render the `code` rules into `path` (default RULES_RENDER_PATH, ~/.iblu-rules.md).
+
+    2026-12-07: a SessionStart hook in this repo's `.claude/settings.json`
+    reached only sessions started in this repo; three sessions in other folders
+    on the box got no rules. A file imported by the user-level CLAUDE.md
+    reaches every session on the machine. Never raises: the file is a mirror
+    and the row is the truth. Returns what happened."""
+    if path is None:
+        # Read at call time, not from `settings`: the test suite sets it empty so
+        # no test can overwrite the real file (one did, on 2026-12-07).
+        path = os.getenv("RULES_RENDER_PATH", os.path.expanduser("~/.iblu-rules.md"))
+    if not path:
+        return {"status": "skipped", "reason": "RULES_RENDER_PATH is empty"}
+    try:
+        rows = active(conn, "code")
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write(render(rows, "code"))
+        os.replace(tmp, path)
+        return {"status": "written", "path": path, "rules": len(rows)}
+    except Exception as exc:  # noqa: BLE001 — a mirror must not fail the write
+        logger.warning("rules file %s not written: %s", path, exc)
+        return {"status": "failed", "reason": str(exc)[:200]}
+
+
+# --------------------------------------------------------------------------- #
 # the Google Doc
 # --------------------------------------------------------------------------- #
 def sync_to_doc(conn, row: dict) -> dict:
@@ -311,6 +341,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--kind", choices=KINDS, default="rule")
     p.add_argument("--context", default=None, help="what happened, in his words")
     p.add_argument("--retire", type=int, metavar="ID")
+    p.add_argument("--write-file", action="store_true",
+                   help="re-render RULES_RENDER_PATH from the table and exit")
     p.add_argument("--note", default=None)
     args = p.parse_args(argv)
 
@@ -320,6 +352,14 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({"hookSpecificOutput": {
                 "hookEventName": "SessionStart", "additionalContext": text}}))
         return 0
+
+    if args.write_file:
+        from .. import db
+
+        with db.get_conn() as conn:
+            res = write_render_file(conn)
+        print(f"file: {res['status']}" + (f" ({res.get('reason') or res.get('path')})"))
+        return 0 if res["status"] == "written" else 1
 
     if args.add or args.retire:
         from .. import db
@@ -337,6 +377,8 @@ def main(argv: list[str] | None = None) -> int:
                 ok = retire(conn, args.retire, args.note)
                 conn.commit()
                 print(f"retired #{args.retire}" if ok else f"#{args.retire} was not active")
+            filed = write_render_file(conn)
+            print(f"file: {filed['status']}" + (f" ({filed.get('reason') or filed.get('path')})"))
         return 0
 
     rows = _load_active(args.render or args.scope)

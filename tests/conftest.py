@@ -14,6 +14,10 @@ from __future__ import annotations
 import os
 
 os.environ["DRY_RUN"] = "true"
+# The rules store renders ~/.iblu-rules.md (what ~/.claude/CLAUDE.md imports on
+# the box) on every write. Empty means "skip": a test with a fake connection
+# wiped the real file on 2026-12-07, and no test may touch the home folder.
+os.environ["RULES_RENDER_PATH"] = ""
 
 import pytest  # noqa: E402  (must follow the env pin above)
 
