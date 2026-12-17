@@ -59,11 +59,19 @@ below) that flags this cron as `stale` if it hasn't run in >8 days.
 **Schedule:** every 6 hours at :05 (00:05, 06:05, 12:05, 18:05 UTC)
 **Runs as:** ignas
 
-**What it does:** SSHes into 3 spoke hosts (appsdev, appsprod, n8n),
-runs `inventory.sh` on each, aggregates into `~/.infra/latest.json` +
+**What it does:** SSHes into the spoke hosts in `hosts.env` (appsdev,
+appsprod, play), reads each one's `inventory.sh` output, aggregates into `~/.infra/latest.json` +
 `~/.infra/latest.md`, uploads both to a Drive folder.
 
-**Log:** stderr goes to the crontab-configured mail spool. Reports
+**Retired hosts:** `retired.env` next to `hosts.env` lists machines that
+are no longer contacted but still appear in the report as
+`⏻ SHUTTING DOWN` (`{"status": "shutting_down"}` in `latest.json`), so a
+missing line is never mistaken for a lost host. `get_infra_status` counts
+them in neither the healthy nor the stale total. The n8n VM
+(35.207.177.130) has been there since 2026-12-17; delete its line once the
+machine is gone.
+
+**Log:** `/tmp/collect.log` on the hub (crontab redirect). Reports
 themselves are the authoritative "did it run" signal — check timestamps
 on the Drive files or on `~/.infra/latest.md`.
 

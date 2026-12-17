@@ -162,3 +162,33 @@ def test_digitalocean_balance_without_billing_scope_is_not_an_error(monkeypatch)
     snap = infra._digitalocean_snapshot("t")
     assert snap["status"] == "ok", snap["errors"]
     assert "billing:read" in snap["balance"]["unavailable"]
+
+
+# --------------------------------------------------------------------------- #
+# Retired hosts (2026-12-17): the n8n VM is being shut down. The collector no
+# longer contacts it and writes {"status": "shutting_down"} instead; that host
+# must neither count as stale nor as healthy, and the summary must say so.
+# --------------------------------------------------------------------------- #
+def test_a_shutting_down_host_is_neither_healthy_nor_stale():
+    now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    fn = infra._derive_status
+    status, summary = fn(_hosts(
+        hub={"ts": now}, appsprod={"timestamp": now},
+        n8n={"status": "shutting_down", "ts": now, "note": "collection stopped 2026-12-17"},
+    ))
+    assert status == "healthy", (status, summary)
+    assert "2/2 hosts healthy" in summary, summary
+    assert "1 shutting down (n8n)" in summary, summary
+
+
+def test_a_shutting_down_host_does_not_hide_a_stale_one():
+    old = (datetime.now(timezone.utc) - timedelta(hours=30)).isoformat().replace("+00:00", "Z")
+    now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    fn = infra._derive_status
+    status, summary = fn(_hosts(
+        hub={"ts": now}, appsprod={"timestamp": old},
+        n8n={"status": "shutting_down", "ts": now},
+    ))
+    assert status == "degraded", (status, summary)
+    assert "1/2 hosts healthy, 1 stale (appsprod)" in summary, summary
+    assert "1 shutting down (n8n)" in summary, summary

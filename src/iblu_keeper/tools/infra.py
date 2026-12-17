@@ -10,7 +10,8 @@ Contract per the request spec::
 
     get_infra_status() -> {
         "status": "healthy|degraded|error",
-        "summary": "4/4 hosts healthy" | "3/4 hosts healthy, 1 stale (n8n)",
+        "summary": "4/4 hosts healthy, 12 tasks ok; 1 shutting down (n8n)"
+                   | "3/4 hosts healthy, 1 stale (appsdev)",
         "generated": "2026-07-19T11:02:20Z",   # from latest.json
         "latest_md": "# Infrastructure Status\\n...",
         "latest_json": { ... },                # parsed dict
@@ -142,8 +143,16 @@ def _derive_status(latest_json: dict) -> tuple[str, str]:
     now = datetime.now(timezone.utc)
     fresh: list[str] = []
     stale: list[str] = []
+    retiring: list[str] = []
     for h in hosts:
         name = h.get("host", "?")
+        # A host listed in the collector's retired.env is not contacted any
+        # more (the n8n VM, shutting down since 2026-12-17). It is reported so
+        # nobody takes the missing line for a lost host, but it is neither
+        # healthy nor stale and must not count towards either.
+        if h.get("status") == "shutting_down":
+            retiring.append(name)
+            continue
         # Collectors disagree on the field name: the Hetzner hub and play write
         # `ts`, appsprod, appsdev and the n8n VM write `timestamp`. Reading
         # only `ts` showed three live hosts as stale in every report.
@@ -159,24 +168,32 @@ def _derive_status(latest_json: dict) -> tuple[str, str]:
     total_tasks = 0
     for h in hosts:
         host_name = h.get("host", "?")
+        if h.get("status") == "shutting_down":
+            continue
         for task in h.get("scheduled_tasks", []) or []:
             total_tasks += 1
             tstatus, _exp = _classify_task(task)
             if tstatus != "healthy":
                 bad_tasks.append(f"{task.get('name', '?')}@{host_name}={tstatus}")
 
-    total = len(hosts)
+    total = len(hosts) - len(retiring)
     fresh_n = len(fresh)
     task_note = f"; cron issues: {', '.join(bad_tasks)}" if bad_tasks else ""
+    retire_note = (f"; {len(retiring)} shutting down ({', '.join(retiring)})"
+                   if retiring else "")
 
+    if total == 0:
+        return "error", f"no live hosts in latest.json{retire_note}"
     if fresh_n == total and not bad_tasks:
-        return "healthy", f"{fresh_n}/{total} hosts healthy, {total_tasks} tasks ok"
+        return "healthy", f"{fresh_n}/{total} hosts healthy, {total_tasks} tasks ok{retire_note}"
     if fresh_n == 0:
-        return "error", f"0/{total} hosts fresh (all stale >{_STALE_HOST_HOURS}h){task_note}"
+        return "error", (f"0/{total} hosts fresh (all stale >{_STALE_HOST_HOURS}h)"
+                         f"{task_note}{retire_note}")
     stale_names = ", ".join(stale) if stale else "none"
     return (
         "degraded",
-        f"{fresh_n}/{total} hosts healthy, {len(stale)} stale ({stale_names}){task_note}",
+        f"{fresh_n}/{total} hosts healthy, {len(stale)} stale ({stale_names})"
+        f"{task_note}{retire_note}",
     )
 
 
