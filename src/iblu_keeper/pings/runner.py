@@ -557,8 +557,20 @@ def run_one(kind: str, *, dry: bool = False, force: bool = False) -> str:
         except Exception:  # noqa: BLE001 - the mention is nice-to-have
             self_id = ""
 
+        # The nightly digest's note rides on the first ping after it (§36).
+        # Reading it must never cost him the ping itself.
+        note_runs: list[int] = []
+        note = ""
         try:
-            refs = send(ping_id, kind, questions, self_id)
+            from ..jobs import digest as digest_job
+
+            with conn.transaction():
+                note_runs, note = digest_job.undelivered_note(conn)
+        except Exception:  # noqa: BLE001
+            logger.warning("pings: could not read the digest note", exc_info=True)
+
+        try:
+            refs = send(ping_id, kind, questions, self_id, note=note)
         except DeliveryError as exc:
             logger.error("pings: %s delivery failed: %s", kind, exc)
             conn.execute(
@@ -573,6 +585,12 @@ def run_one(kind: str, *, dry: bool = False, force: bool = False) -> str:
             "chat_message_ref = %s, chat_thread_ref = %s WHERE id = %s",
             (refs["message_ref"], refs["thread_ref"], ping_id),
         )
+        if note_runs:
+            try:
+                with conn.transaction():
+                    digest_job.mark_delivered(conn, note_runs)
+            except Exception:  # noqa: BLE001
+                logger.warning("pings: could not mark the digest note delivered", exc_info=True)
 
     logger.info("pings: %s sent (ping %s, composer=%s)", kind, ping_id, composer)
     return f"{kind}:sent"

@@ -1,6 +1,6 @@
 # iblu-keeper — Handoff and decision record
 
-_Started 2026-06-10. Newest section: §34, 2026-11-08 — see the index below._
+_Started 2026-06-10. Newest section: §36, 2026-12-28 — see the index below._
 
 This began as the handoff after the first build session and became the decision
 record: what exists, what was validated against the real Google account, and —
@@ -63,6 +63,7 @@ characters of a 56,000-character file. When the result says
 | 33 | 2026-11-08 | The night the box ran out of memory, and social_read |
 | 34 | 2026-11-08 | Live publishing switched on, and recent_posts in social_publish |
 | 35 | 2026-11-24 | Rules: what Ignas tells Claude becomes a row, and every session reads it |
+| 36 | 2026-12-28 | The digest: his chats reach memory overnight, and only his quoted words become fact |
 
 There is no §11: the number was taken by a list item inside §10 and the
 sections carried on from 12. Code comments cite these numbers (`HANDOFF
@@ -1439,3 +1440,49 @@ paraphrase a rule into something softer. The hook prints nothing when there
 is nothing or when the database is unreachable: a hook that can stop a
 session is worse than none (same contract as `session_brief`). Tool count
 66; README and the server map updated.
+
+---
+
+## 36. The digest: his chats reach memory overnight, and only his quoted words become fact (2026-12-28)
+
+**What he asked for.** Iblu should know what he is working through in Claude
+chats without him re-telling it, and act on it (first use: the personal feed).
+Iblu cannot read a Claude conversation. So the Claude app project "NEW" writes
+a raw log into memory as it goes: `context_entries` rows tagged `raw-log`,
+one line per item, each labelled `DECIDED`, `THINKING` or `SUGGESTED`.
+`jobs/digest.py` reads them every night (`iblu-digest.timer`, 03:40).
+
+**What it writes.** One `decision`/`fact` entry per decision (tag `digest`,
+source `analyst`), one `conversation_note` per open question (tags `digest`,
+`open-question`, content prefixed `OPEN QUESTION (not decided):`), and a
+`digest_runs` row (migration 018) holding everything it did. The raw rows are
+stamped `meta.digested_at`, given `expires_at` 30 days out, and never deleted.
+
+**The rules, all enforced in code after the model answers** (`analyst/digest.py`):
+
+| rule | why |
+|---|---|
+| a `DECIDED` line counts only if it quotes him; otherwise it is treated as `SUGGESTED` | the label is written by the chat's model, which can file its own unanswered suggestion as his decision |
+| a durable entry may cite `DECIDED` lines only, or it is refused whole | a thought must never come back to him as a fact |
+| the digest supersedes only entries it was shown, never one tagged `priority`, `baseline`, `gain`, `selection-criteria`, `scorecard` or `mission` | those have deliberate routes; the chat that changes the criteria writes the new version itself. A decision about them is still written as its own entry, tagged `about-governed`, and the note says the master was not rewritten |
+| an open question may replace only another open question | tidying must not hide a fact |
+| a failed model call writes nothing | the raw rows stay unread and the next run takes them |
+
+**Raw logs are not memory.** `context_search` and the `get_context` summary
+skip `raw-log` rows unless the caller passes that tag. Without this the
+unverified lines outrank the digested ones in every search.
+
+**The note.** No message of its own. `digest_runs.note` (three lines at most,
+empty when nothing changed) is appended to the text of the next ping that was
+going out anyway, then marked delivered. Reading the note can never stop a ping.
+
+**Not built.** Step 4 of his list, adjusting the feed. There is no feed yet.
+The model's `feed_hints` are stored in `digest_runs.report` with
+`applied: false` for the feed to read once it exists.
+
+**Known gap.** Coverage depends on the chat following its project instruction.
+Voice chats load no connectors and leave no log. A conversation can be missing
+and nothing here can detect that.
+
+`context_log` now accepts `source="claude-project-new"`; rows already written
+with `source="claude"` are found by tag, so nothing needs back-filling.

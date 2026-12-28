@@ -1,0 +1,15 @@
+[Unit]
+Description=Digest the raw conversation logs every night
+
+[Timer]
+# 03:40 — after the day's last chats, well before the midday ping that carries
+# the note. Every day, not only weekdays: he thinks about the new business on
+# weekends too.
+OnCalendar=*-*-* 03:40:00 Europe/Zagreb
+# A missed night loses nothing: undigested entries wait for the next run.
+Persistent=true
+AccuracySec=5min
+Unit=iblu-digest.service
+
+[Install]
+WantedBy=timers.target

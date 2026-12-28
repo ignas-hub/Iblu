@@ -38,7 +38,12 @@ ENTRY_TYPES = (
     "correction",
     "conversation_note",
 )
-ENTRY_SOURCES = ("claude", "ping", "chat_reply", "analyst")
+# "claude-project-new" is the Claude app project that writes the raw log (§36).
+ENTRY_SOURCES = ("claude", "ping", "chat_reply", "analyst", "claude-project-new")
+
+# Raw conversation logs are a staging area for the nightly digest, not memory.
+# They stay out of search and the summary unless a caller asks for the tag.
+RAW_LOG_TAG = "raw-log"
 
 _MOCK = {"status": "mock"}
 _WINDOW_RE = re.compile(r"^\s*(\d+)\s*([hdw])\s*$", re.IGNORECASE)
@@ -270,6 +275,9 @@ def search_entries(
     if tags:
         where.append("tags && %s")
         params.append([str(t) for t in tags])
+    if RAW_LOG_TAG not in [str(t) for t in (tags or [])]:
+        where.append("NOT (%s = ANY(tags))")
+        params.append(RAW_LOG_TAG)
     if venture:
         where.append("venture = %s")
         params.append(venture)
@@ -347,11 +355,12 @@ def get_summary(window: str = "1d") -> dict:
                    occurred_at, created_at
             FROM context_entries
             WHERE superseded_by IS NULL
+              AND NOT (%s = ANY(tags))
               AND COALESCE(occurred_at, created_at) >= %s
             ORDER BY COALESCE(occurred_at, created_at) DESC
             LIMIT 100
             """,
-            (since,),
+            (RAW_LOG_TAG, since),
         ).fetchall()
 
     return {

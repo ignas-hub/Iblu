@@ -92,8 +92,13 @@ def build_card(
     self_id: str,
     base_url: str,
     secret: str,
+    note: str = "",
 ) -> dict:
-    """The Chat message body: a mention (so it notifies) plus one card."""
+    """The Chat message body: a mention (so it notifies) plus one card.
+
+    `note` is the nightly digest's few lines (HANDOFF §36). It rides on a ping
+    that was going out anyway, so the digest never costs him a message.
+    """
     taps = sum(1 for _ in questions.questions)
     mention = f"<users/{self_id}> " if self_id else ""
     sections = []
@@ -112,7 +117,8 @@ def build_card(
         })
 
     return {
-        "text": f"{mention}{TITLES.get(kind, 'Check')} — {taps} taps.",
+        "text": f"{mention}{TITLES.get(kind, 'Check')} — {taps} taps."
+                + (f"\n\n{note.strip()}" if note and note.strip() else ""),
         "cardsV2": [{
             "cardId": f"ping-{ping_id}",
             "card": {"sections": sections},
@@ -125,6 +131,7 @@ def send(
     kind: str,
     questions: QuestionSet,
     self_id: str,
+    note: str = "",
 ) -> dict:
     """POST the card. Returns `{message_ref, thread_ref}`; raises on failure."""
     if not settings.secretary_webhook_url:
@@ -138,7 +145,7 @@ def send(
 
     body = build_card(
         ping_id, kind, questions, self_id,
-        settings.mcp_public_base_url, settings.ping_signing_secret,
+        settings.mcp_public_base_url, settings.ping_signing_secret, note=note,
     )
 
     # threadKey keeps each ping's replies in its own thread, so a free-text

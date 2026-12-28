@@ -57,6 +57,9 @@ UNITS = (
     # anybody, and shadow-calendar accuracy stays unmeasurable — which is the
     # state it was in for its first fortnight, unnoticed, because nothing
     # watched for a unit that had never been installed.
+    # Added 2026-12-28 with the digest (§36). A warning: nothing is lost while
+    # it is down, the raw logs wait unread, but his chats stop reaching memory.
+    ("iblu-digest.timer", "the nightly digest of his Claude chats", "warn"),
     ("iblu-daycard.timer",
      "the evening day card — the only thing that turns a guess into a fact",
      "error"),
