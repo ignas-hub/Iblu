@@ -140,15 +140,52 @@ def his_path(conn) -> str | None:
     return row["content"] if row else None
 
 
-def text_for(candidate: dict, *, fetch=article.fetch_text) -> str:
-    """What the author wrote: the post itself when it has a body, else the page."""
+EXCERPT_CHARS = 6000
+
+
+def page_for(candidate: dict, *, fetch=article.fetch_page) -> tuple[str, str]:
+    """(what the author wrote, an image address or ""): the post itself when
+    it has a body, else the page it links to."""
     body = (candidate.get("body") or "").strip()
     meta = candidate.get("meta") or {}
     if len(body) >= 200:
-        return article.html_to_text(body)
+        return article.html_to_text(body), ""
     if meta.get("domain") == "news.ycombinator.com":
         raise article.Unreadable("the post has no text of its own")
     return fetch(candidate["url"])
+
+
+def text_for(candidate: dict, *, fetch=None) -> str:
+    if fetch is not None:  # a text-only reader
+        return page_for(candidate, fetch=lambda url: (fetch(url), ""))[0]
+    return page_for(candidate)[0]
+
+
+def keep_for_the_feed(conn, cid: int, text: str, image: str) -> None:
+    """A passed post keeps the author's words and picture: the feed shows the
+    author's own content, read inside the feed (his decision, 2026-12-28)."""
+    conn.execute(
+        "UPDATE feed_candidates SET meta = meta || %s WHERE id = %s",
+        (Jsonb({"excerpt": text[:EXCERPT_CHARS], "image": image}), cid),
+    )
+
+
+def enrich(conn, read=page_for) -> int:
+    """Passed posts judged before excerpts were kept get theirs now."""
+    rows = conn.execute(
+        "SELECT id, url, title, body, meta FROM feed_candidates "
+        "WHERE pass2 = 'pass' AND NOT (meta ? 'excerpt')"
+    ).fetchall()
+    done = 0
+    for row in rows:
+        try:
+            text, image = read(row)
+        except article.Unreadable:
+            continue  # it stays without an excerpt and the feed does not show it
+        keep_for_the_feed(conn, row["id"], text, image)
+        conn.commit()
+        done += 1
+    return done
 
 
 def _batches(items: list, size: int) -> list[list]:
@@ -187,7 +224,7 @@ def run_pass1(conn, ask=claude_code.ask) -> tuple[dict, dict]:
     return counts, usage
 
 
-def run_pass2(conn, path: str, ask=claude_code.ask, read=text_for) -> tuple[dict, dict]:
+def run_pass2(conn, path: str, ask=claude_code.ask, read=page_for) -> tuple[dict, dict]:
     pending = conn.execute(
         "SELECT id, url, title, body, meta FROM feed_candidates "
         "WHERE pass1 = 'keep' AND pass2 IS NULL ORDER BY published_at LIMIT %s",
@@ -198,7 +235,8 @@ def run_pass2(conn, path: str, ask=claude_code.ask, read=text_for) -> tuple[dict
     readable = []
     for candidate in pending:
         try:
-            readable.append(dict(candidate) | {"text": read(candidate)})
+            text, image = read(candidate)
+            readable.append(dict(candidate) | {"text": text, "image": image})
         except article.Unreadable as exc:
             # Counted and kept, with its reason: an unread post is not a failed one.
             with conn.transaction():
@@ -227,6 +265,9 @@ def run_pass2(conn, path: str, ask=claude_code.ask, read=text_for) -> tuple[dict
                     "UPDATE feed_candidates SET pass2 = %s, pass2_report = %s, pass2_at = now() "
                     "WHERE id = %s AND pass2 IS NULL", (report["verdict"], Jsonb(report), cid),
                 )
+                if report["verdict"] == "pass":
+                    shown = next(c for c in batch if c["id"] == cid)
+                    keep_for_the_feed(conn, cid, shown["text"], shown["image"])
         # Kept at once: a night is an hour of model calls, and a run that dies
         # at batch forty must not lose the thirty-nine it already paid for.
         conn.commit()
@@ -251,6 +292,7 @@ def judge_pending() -> int:
             counts2, usage2 = run_pass2(conn, path)
             with conn.transaction():
                 _record_run(conn, "pass2", None, counts2, usage2)
+            enrich(conn)
         except claude_code.NotSignedIn as exc:
             logger.error("feed: Claude Code is not signed in; nothing judged: %s", exc)
             observations.record_safe(

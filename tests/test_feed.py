@@ -300,3 +300,121 @@ def test_on_his_path_needs_a_business_too():
 def test_the_strict_instructions_state_the_business_rule():
     system = judge.pass2_system("p", "s")
     assert "no_business_behind_it" in system and '"business"' in system
+
+
+# ---- the page and who may open it -------------------------------------------
+
+from iblu_keeper.feed import access, page  # noqa: E402
+
+
+@pytest.fixture
+def secret(monkeypatch):
+    monkeypatch.setattr(access, "settings", SimpleNamespace(ping_signing_secret="s3", use_mock=False))
+    access._failures.clear()
+
+
+def test_a_fresh_code_signs_in_and_an_old_one_does_not(secret):
+    now = 1_000_000.0
+    assert access.check_code(access.code_at(now), now) == "ok"
+    assert access.check_code(access.code_at(now - access.CODE_LIFE), now) == "ok"   # typed slowly
+    assert access.check_code(access.code_at(now - 3 * access.CODE_LIFE), now) == "wrong"
+    spaced = access.code_at(now)[:4] + " " + access.code_at(now)[4:]
+    assert access.check_code(spaced, now) == "ok"
+
+
+def test_guessing_codes_locks_sign_in_for_everyone_for_a_while(secret):
+    now = 1_000_000.0
+    for _ in range(access.MAX_FAILURES):
+        assert access.check_code("00000000", now) == "wrong"
+    assert access.check_code(access.code_at(now), now) == "wait"
+    assert access.check_code(access.code_at(now + 700), now + 700) == "ok"
+
+
+def test_only_the_real_cookie_is_signed_in(secret):
+    assert access.is_signed_in(access.session_value())
+    assert not access.is_signed_in("") and not access.is_signed_in(None)
+    assert not access.is_signed_in("0" * 64)
+
+
+def test_without_the_secret_nobody_is_signed_in(monkeypatch):
+    monkeypatch.setattr(access, "settings", SimpleNamespace(ping_signing_secret=""))
+    assert not access.is_signed_in("anything")
+    assert access.check_code("12345678", 1_000_000.0) == "wrong"
+
+
+def post(n=1, kind="fun", path=False, **meta):
+    return {"id": n, "url": "https://a.com/p", "author": "ann", "title": f"Post {n}",
+            "source": "hn", "day": "2026-12-29",
+            "meta": {"domain": "a.com", "excerpt": "First line.\nSecond line.", "image": ""} | meta,
+            "report": {"kind": kind, "on_his_path": path, "sells": "a book", "why": "because"}}
+
+
+def test_a_stranger_cannot_put_markup_or_a_script_link_on_the_page():
+    row = post(image="javascript:alert(1)") | {"title": "<script>x</script>", "url": "javascript:alert(1)"}
+    row["meta"]["excerpt"] = "<img src=x onerror=alert(1)>"
+    html = page.card(row, 1, 1)
+    assert "<script>x" not in html and "<img src=x" not in html
+    assert "javascript:" not in html
+
+
+def test_every_card_says_what_the_author_sells_and_tags_the_ai_note():
+    html = page.card(post(), 1, 3)
+    assert "<b>Sells:</b> a book" in html and "1 / 3" in html
+    assert "Written by AI, not by the author: because" in html
+    assert 'rel="noopener noreferrer"' in html
+
+
+def test_the_deck_puts_his_path_first_then_takes_the_kinds_in_turn():
+    rows = [post(1, "fun"), post(2, "fun"), post(3, "failure_story"), post(4, "fun", path=True)]
+    assert [r["id"] for r in page.take_in_turn(rows)] == [4, 1, 3, 2]
+
+
+def test_a_short_day_is_shown_short_and_says_so():
+    html = page.render("2026-12-29", [post(1), post(2)])
+    assert "Only 2 passed; nothing was added to fill the rest." in html
+    assert html.count('class="card"') == 2
+    assert "Nothing yet" in page.render(None, [])
+
+
+def test_a_sentence_after_the_json_does_not_cost_the_batch():
+    assert judge.pass1_apply('```json\n{"keep": [1]}\n```\nI kept one.', CANDS)[1] == "keep"
+    assert judge.pass1_apply('{"keep": [2]}\n\nNote: done.', CANDS) == {1: "drop", 2: "keep"}
+    with pytest.raises(ValueError):
+        judge.pass1_apply("no json here", CANDS)
+
+
+def test_the_card_starts_at_the_authors_first_sentence_not_at_the_menu():
+    text = "Follow\nAdd to collection\n" + "The author starts here and writes a real sentence about the work. " * 2 + "\nMore."
+    assert page.preview(text).startswith("The author starts here")
+    assert page.preview("Short\nlines only") == "Short\nlines only"
+
+
+def test_the_feed_asks_for_a_code_and_opens_with_the_cookie(monkeypatch, secret):
+    from starlette.testclient import TestClient
+
+    from iblu_keeper import db, server
+    from iblu_keeper.feed import page as feed_page
+
+    class _Ctx:
+        def __enter__(self):
+            return object()
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setattr(db, "get_conn", lambda: _Ctx())
+    monkeypatch.setattr(feed_page, "deck", lambda conn: ("2026-12-29", [post(1)]))
+    client = TestClient(server.mcp.http_app(), base_url="https://testserver")
+
+    first = client.get("/feed")
+    assert first.status_code == 401 and 'name="code"' in first.text and "Post 1" not in first.text
+    wrong = client.post("/feed/signin", data={"code": "00000000"}, follow_redirects=False)
+    assert wrong.status_code == 401 and "set-cookie" not in wrong.headers
+    import time
+    good = client.post("/feed/signin", data={"code": access.code_at(time.time())}, follow_redirects=False)
+    assert good.status_code == 303
+    cookie = good.headers["set-cookie"]
+    assert "HttpOnly" in cookie and "Secure" in cookie and "Max-Age=34560000" in cookie
+    opened = client.get("/feed")
+    assert opened.status_code == 200 and "Post 1" in opened.text
+    assert "default-src 'none'" in opened.headers["content-security-policy"]

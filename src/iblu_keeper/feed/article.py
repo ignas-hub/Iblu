@@ -46,38 +46,75 @@ def is_public(url: str) -> bool:
     return bool(infos)
 
 
+_MAIN = {"article", "main"}
+
+
 class _Text(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
+        self.main_parts: list[str] = []  # what sits inside <article> or <main>
         self.skipping = 0
+        self.in_main = 0
+        self.image = ""
+
+    def _add(self, piece: str) -> None:
+        self.parts.append(piece)
+        if self.in_main:
+            self.main_parts.append(piece)
 
     def handle_starttag(self, tag, attrs):
+        if tag == "meta" and not self.image:
+            a = dict(attrs)
+            if (a.get("property") or a.get("name")) in ("og:image", "twitter:image"):
+                self.image = (a.get("content") or "").strip()
+        if tag in _MAIN:
+            self.in_main += 1
         if tag in _SKIP:
             self.skipping += 1
         elif tag in _BLOCK:
-            self.parts.append("\n")
+            self._add("\n")
 
     def handle_endtag(self, tag):
+        if tag in _MAIN and self.in_main:
+            self.in_main -= 1
         if tag in _SKIP and self.skipping:
             self.skipping -= 1
         elif tag in _BLOCK:
-            self.parts.append("\n")
+            self._add("\n")
 
     def handle_data(self, data):
         if not self.skipping:
-            self.parts.append(data)
+            self._add(data)
+
+
+def _clean(parts: list[str]) -> str:
+    lines = [" ".join(line.split()) for line in "".join(parts).splitlines()]
+    return "\n".join(line for line in lines if line)
+
+
+def parse_html(html: str) -> tuple[str, str]:
+    """(text, image). The text is the page's <article> or <main> when it has
+    one with something in it: that is the author's part, without the menus."""
+    parser = _Text()
+    parser.feed(html)
+    main = _clean(parser.main_parts)
+    text = main if len(main) >= 200 else _clean(parser.parts)
+    image = parser.image if parser.image.startswith("https://") else ""
+    return text, image
 
 
 def html_to_text(html: str) -> str:
-    parser = _Text()
-    parser.feed(html)
-    lines = [" ".join(line.split()) for line in "".join(parser.parts).splitlines()]
-    return "\n".join(line for line in lines if line)
+    return parse_html(html)[0]
 
 
 def fetch_text(url: str, *, get=requests.get, public=is_public) -> str:
     """The page's readable text, cut to `MAX_CHARS`. Raises `Unreadable`."""
+    return fetch_page(url, get=get, public=public)[0]
+
+
+def fetch_page(url: str, *, get=requests.get, public=is_public) -> tuple[str, str]:
+    """(text, image address) of a page. Raises `Unreadable`."""
     current = url
     for _ in range(MAX_REDIRECTS + 1):
         if not public(current):
@@ -110,7 +147,9 @@ def fetch_text(url: str, *, get=requests.get, public=is_public) -> str:
             break
     response.close()
     decoded = raw.decode(response.encoding or "utf-8", errors="replace")
-    text = decoded if "text/plain" in kind else html_to_text(decoded)
+    text, image = (decoded, "") if "text/plain" in kind else parse_html(decoded)
     if len(text) < 200:
         raise Unreadable("no readable text (a script-only page, or a paywall)")
-    return text[:MAX_CHARS]
+    if image:
+        image = urljoin(current, image)
+    return text[:MAX_CHARS], image

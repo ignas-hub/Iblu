@@ -2207,6 +2207,64 @@ async def social_media(request: Request) -> Response:
     return FileResponse(path, media_type="image/jpeg")
 
 
+# --------------------------------------------------------------------------- #
+# The personal feed (HANDOFF §37). A private page: signed in once per device
+# with a short-lived code from the box (feed/access.py), then a cookie.
+# --------------------------------------------------------------------------- #
+_FEED_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'none'; img-src https: 'self'; style-src 'unsafe-inline'; "
+        "script-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; "
+        "frame-ancestors 'none'"
+    ),
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+}
+
+
+def _feed_cookie(response: Response) -> Response:
+    from .feed import access
+
+    response.set_cookie(
+        access.COOKIE, access.session_value(), max_age=access.COOKIE_MAX_AGE,
+        path="/feed", secure=True, httponly=True, samesite="lax",
+    )
+    return response
+
+
+@mcp.custom_route("/feed", methods=["GET"])
+async def feed_page(request: Request) -> Response:
+    from . import db
+    from .feed import access, page
+
+    if not access.is_signed_in(request.cookies.get(access.COOKIE)):
+        return HTMLResponse(page.render_sign_in(), status_code=401, headers=_FEED_HEADERS)
+    try:
+        with db.get_conn() as conn:
+            day, rows = page.deck(conn)
+    except Exception:  # noqa: BLE001 - a broken evening read must say so, plainly
+        logger.exception("feed: the deck could not be read")
+        return HTMLResponse("The feed could not be loaded.", status_code=503, headers=_FEED_HEADERS)
+    # Each visit renews the cookie, so a device he uses never signs itself out.
+    return _feed_cookie(HTMLResponse(page.render(day, rows), headers=_FEED_HEADERS))
+
+
+@mcp.custom_route("/feed/signin", methods=["POST"])
+async def feed_sign_in(request: Request) -> Response:
+    from starlette.responses import RedirectResponse
+
+    from .feed import access, page
+
+    form = await request.form()
+    result = access.check_code(str(form.get("code") or ""))
+    if result == "ok":
+        return _feed_cookie(RedirectResponse("/feed", status_code=303))
+    message = ("Too many wrong codes. Wait ten minutes." if result == "wait"
+               else "That code is not right, or it is too old.")
+    return HTMLResponse(page.render_sign_in(message),
+                        status_code=429 if result == "wait" else 401, headers=_FEED_HEADERS)
+
+
 @mcp.custom_route("/", methods=["GET"])
 async def root(_request: Request) -> PlainTextResponse:
     return PlainTextResponse("iblu-keeper MCP server. See /health.")

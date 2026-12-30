@@ -118,10 +118,12 @@ is never on his path. One verdict for every id given."""
 
 
 def _loads(text: str) -> dict:
-    text = text.strip()
-    if text.startswith("```"):
-        text = text.split("```")[1].removeprefix("json").strip()
-    data = json.loads(text)
+    # The first JSON object in the answer. A judge that adds a sentence after
+    # its JSON (seen on the second real run) has still answered.
+    start = text.find("{")
+    if start < 0:
+        raise ValueError("the answer holds no JSON object")
+    data, _ = json.JSONDecoder().raw_decode(text[start:])
     if not isinstance(data, dict):
         raise ValueError(f"expected a JSON object, got {type(data).__name__}")
     return data

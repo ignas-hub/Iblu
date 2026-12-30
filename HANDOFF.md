@@ -1538,6 +1538,23 @@ unattended job: both report "not logged in", which is also why
 and he has not confirmed. It is measured because it costs nothing and shows
 him nothing; whether it feeds the app is his call when the week's numbers exist.
 
+**The page, first version (30 Dec 2026).** `https://mcp.iblugames.com/feed`,
+routes in `server.py`, HTML in `feed/page.py`, sign-in in `feed/access.py`.
+One post per screen, at most 15, then an end card; a short day is shown short
+and says so. Each card: picture when the page has one, the author's own text
+(kept in `meta.excerpt` when a post passes), what the author sells, the link,
+and the judge's reason behind a closed "AI note". The deck is the newest
+complete day. Sign-in is once per device: a code printed on the box
+(`python -m iblu_keeper.feed.access`, valid 10 to 20 minutes), then a cookie
+for 400 days renewed on every visit. Code and cookie are derived from
+`PING_SIGNING_SECRET`; nothing is stored. Five wrong codes lock sign-in for
+ten minutes. An iPhone home-screen icon has its own cookies: the code is
+typed into the page opened from the icon.
+
+**Known weak.** The excerpt is the page's `<article>`/`<main>` or all its
+text; some pages still lead with menu words. With Hacker News as the only
+source the deck is mostly "fun" (11 of 16 passes on 29 Dec).
+
 **Not built.** X, Instagram, YouTube collectors (each needs a key from him);
-the feed app; the feed hints; the daily "yours" post; the weekly inbox.
+the feed hints; the daily "yours" post; the mood tap; save and the weekly inbox.
 
