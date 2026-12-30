@@ -44,11 +44,23 @@ GOVERNED_TAGS = frozenset(
 
 MAX_FEED_HINTS = 5
 MAX_NOTE_LINES = 3
+MAX_ANSWER_TOKENS = 8000
 
 _LABEL_RE = re.compile(r"^\s*(DECIDED|THINKING|SUGGESTED)\s*:\s*(.+)$", re.IGNORECASE)
 # Ignas's words, copied. Straight or curly quotes, and long enough to be a
-# sentence rather than a quoted product name.
-_QUOTE_RE = re.compile(r"[\"“]([^\"”]{12,})[\"”]")
+# sentence rather than a quoted product name. Quotes are paired in order from
+# the start of the line: the real logs say `project "NEW"` on most lines, and a
+# pattern free to start at any quote mark reads the words BETWEEN two quoted
+# names as one long quote of him.
+_QUOTED_RE = re.compile(r"\"([^\"]*)\"|“([^”]*)”")
+MIN_QUOTE_CHARS = 12
+
+
+def quotes_him(text: str) -> bool:
+    return any(
+        len((straight or curly).strip()) >= MIN_QUOTE_CHARS
+        for straight, curly in _QUOTED_RE.findall(text)
+    )
 
 
 @dataclass
@@ -107,7 +119,7 @@ def parse_raw(entries: list[dict]) -> list[Line]:
             elif current is not None:
                 current.text = f"{current.text} {raw.strip()}"
     for line in lines:
-        if line.label == "DECIDED" and not _QUOTE_RE.search(line.text):
+        if line.label == "DECIDED" and not quotes_him(line.text):
             line.label = "SUGGESTED"
             line.downgraded = True
     return lines
@@ -184,15 +196,30 @@ def call_model(lines: list[Line], candidates: list[dict]) -> dict:
     # NOTE: no `temperature` — sampling params return 400.
     response = client.messages.create(
         model=settings.iblu_check_model,
-        max_tokens=4000,
+        max_tokens=MAX_ANSWER_TOKENS,
         system=SYSTEM,
         output_config={"effort": "low"},
         messages=[{"role": "user", "content": build_prompt(lines, candidates)}],
     )
+    return read_answer(response)
+
+
+def read_answer(response) -> dict:
+    """The model's JSON object, or an exception: never half an answer.
+
+    An answer cut off at the token limit is refused by name. Parsed leniently
+    it would be a JSON error every night on the same batch, with nothing
+    saying the batch was simply too long.
+    """
+    if getattr(response, "stop_reason", None) == "max_tokens":
+        raise ValueError(f"the answer was cut off at {MAX_ANSWER_TOKENS} tokens")
     text = "".join(b.text for b in response.content if b.type == "text").strip()
     if text.startswith("```"):
         text = text.split("```")[1].removeprefix("json").strip()
-    return json.loads(text)
+    answer = json.loads(text)
+    if not isinstance(answer, dict):
+        raise ValueError(f"expected a JSON object, got {type(answer).__name__}")
+    return answer
 
 
 # --------------------------------------------------------------------------
@@ -330,7 +357,11 @@ def compose_note(plan: Plan) -> str:
         lines.append(text + ".")
     if plan.open_questions:
         lines.append(f"Still open: {_count(len(plan.open_questions), 'question', 'questions')}.")
-    not_counted = len(plan.downgraded) + sum(1 for r in plan.refused if r["kind"] == "entry")
+    # Only what lacked his words. A made-up citation is the model's error: it
+    # is in `refused` for a session to read, and is not his to hear about.
+    not_counted = len(plan.downgraded) + sum(
+        1 for r in plan.refused if r["kind"] == "entry" and r.get("from")
+    )
     if not_counted:
         lines.append(
             f"{_count(not_counted, 'item was', 'items were')} logged as decided "

@@ -34,6 +34,10 @@ logger = logging.getLogger("iblu_keeper.jobs.digest")
 
 RAW_RETENTION = timedelta(days=30)
 MAX_RAW_PER_RUN = 60
+# What one model call can answer in full. A backlog longer than this (the timer
+# was down for a week) is taken a night at a time; sent whole, the answer is
+# cut off, nothing is written, and the same batch fails every night after.
+MAX_LINES_PER_RUN = 120
 MAX_CANDIDATES = 40
 
 
@@ -60,6 +64,23 @@ def pending_raw(conn) -> list[dict]:
         """,
         (D.RAW_TAG, MAX_RAW_PER_RUN),
     ).fetchall()
+
+
+def fit_batch(raw: list[dict]) -> list[dict]:
+    """The oldest entries whose labelled lines fit one model call.
+
+    Always at least one: an entry too long for the budget still has to leave
+    the queue, or it blocks everything behind it.
+    """
+    batch: list[dict] = []
+    used = 0
+    for entry in raw:
+        size = len(D.parse_raw([entry]))
+        if batch and used + size > MAX_LINES_PER_RUN:
+            break
+        batch.append(entry)
+        used += size
+    return batch
 
 
 def candidates_for(conn, projects: list[str]) -> list[dict]:
@@ -146,10 +167,14 @@ def run(dry: bool = False) -> int:
 
     now = datetime.now(timezone.utc)
     with db.get_conn() as conn:
-        raw = pending_raw(conn)
-        if not raw:
+        pending = pending_raw(conn)
+        if not pending:
             logger.info("digest: no new raw-log entries")
             return 0
+        raw = fit_batch(pending)
+        if len(raw) < len(pending):
+            logger.info("digest: taking %d of %d pending entries tonight",
+                        len(raw), len(pending))
 
         lines = D.parse_raw(raw)
         projects = sorted({r["project"] for r in raw if r["project"]})
@@ -166,8 +191,11 @@ def run(dry: bool = False) -> int:
                     source="digest",
                     detected_by="rule",
                     kind="digest_failed",
-                    summary=f"The nightly digest could not read {len(raw)} raw-log entries: "
-                            f"{type(exc).__name__}. They stay unread until the next run.",
+                    summary="The nightly digest could not read the raw-log entries; "
+                            "they stay unread until the next run",
+                    detail=f"{type(exc).__name__}: {str(exc)[:600]}",
+                    evidence={"raw_entries": len(raw), "lines": len(lines)},
+                    fp=observations.fingerprint("digest", "digest_failed"),
                 )
                 return 1
             plan = D.apply_plan(answer, lines, candidates)

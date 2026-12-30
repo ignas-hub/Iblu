@@ -1484,5 +1484,14 @@ The model's `feed_hints` are stored in `digest_runs.report` with
 Voice chats load no connectors and leave no log. A conversation can be missing
 and nothing here can detect that.
 
+**Review, 2026-12-30, before merge.** Four defects fixed, each with a test.
+(1) The quote rule paired quote marks wrongly: on a line naming two quoted
+things (the real logs say `project "NEW"` on most lines) the words between
+them counted as his quote, so an unquoted decision passed. Quotes are now
+paired in order. (2) An answer cut off at the token limit, or not a JSON
+object, is refused by name. (3) One run takes at most 120 labelled lines
+(`fit_batch`); a backlog sent whole would be cut off and fail every night
+after. (4) A failed note read is an observation, not a journal line.
+
 `context_log` now accepts `source="claude-project-new"`; rows already written
 with `source="claude"` are found by tag, so nothing needs back-filling.

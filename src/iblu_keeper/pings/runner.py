@@ -408,6 +408,20 @@ def _gain_evidence(conn: psycopg.Connection, day) -> dict[str, list[dict]]:
     return evidence
 
 
+def _digest_note_failed(step: str, exc: Exception) -> None:
+    """The ping went out without the note, or will repeat it: a defect, so it
+    goes where a session will read it rather than into the journal."""
+    from ..store import observations as obs
+
+    logger.warning("pings: digest note %s failed", step, exc_info=True)
+    obs.record_safe(
+        source="digest", kind="digest_note_failed",
+        summary=f"a ping could not {step.replace('_', ' ')} the digest note",
+        detail=f"{type(exc).__name__}: {str(exc)[:600]}",
+        fp=obs.fingerprint("digest", "note_failed", step),
+    )
+
+
 def run_one(kind: str, *, dry: bool = False, force: bool = False) -> str:
     """Consider (and maybe send) one ping. Returns a short status for the log."""
     tz = _tz()
@@ -566,8 +580,8 @@ def run_one(kind: str, *, dry: bool = False, force: bool = False) -> str:
 
             with conn.transaction():
                 note_runs, note = digest_job.undelivered_note(conn)
-        except Exception:  # noqa: BLE001
-            logger.warning("pings: could not read the digest note", exc_info=True)
+        except Exception as exc:  # noqa: BLE001
+            _digest_note_failed("read", exc)
 
         try:
             refs = send(ping_id, kind, questions, self_id, note=note)
@@ -589,8 +603,8 @@ def run_one(kind: str, *, dry: bool = False, force: bool = False) -> str:
             try:
                 with conn.transaction():
                     digest_job.mark_delivered(conn, note_runs)
-            except Exception:  # noqa: BLE001
-                logger.warning("pings: could not mark the digest note delivered", exc_info=True)
+            except Exception as exc:  # noqa: BLE001
+                _digest_note_failed("mark_delivered", exc)
 
     logger.info("pings: %s sent (ping %s, composer=%s)", kind, ping_id, composer)
     return f"{kind}:sent"

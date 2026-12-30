@@ -246,3 +246,65 @@ def test_search_returns_raw_logs_when_asked_for_the_tag(monkeypatch, live_settin
 
 def test_the_project_source_is_accepted():
     assert "claude-project-new" in context.ENTRY_SOURCES
+
+
+# ---- review of 2026-12-30 ---------------------------------------------------
+
+
+def test_the_text_between_two_quoted_names_is_not_a_quote_of_him():
+    # The real logs say `project "NEW"` on most lines. Paired wrongly, the
+    # words BETWEEN two short quoted names read as one long quote of him.
+    got = D.parse_raw([raw('DECIDED: The project "NEW" pays through "Stripe" from now on.')])
+    assert got[0].label == "SUGGESTED" and got[0].downgraded
+
+
+def test_his_words_after_a_quoted_name_still_count():
+    got = D.parse_raw([raw(
+        'DECIDED: Logging from the project "NEW" must be automatic. '
+        'Ignas said: "I want this logging to be automatic."'
+    )])
+    assert got[0].label == "DECIDED"
+
+
+def _response(text, stop_reason="end_turn"):
+    return SimpleNamespace(
+        content=[SimpleNamespace(type="text", text=text)], stop_reason=stop_reason
+    )
+
+
+def test_an_answer_that_is_not_an_object_is_a_failed_read():
+    import pytest
+
+    with pytest.raises(ValueError):
+        D.read_answer(_response('["entries"]'))
+    assert D.read_answer(_response('```json\n{"entries": []}\n```')) == {"entries": []}
+
+
+def test_an_answer_cut_off_by_the_token_limit_is_a_failed_read():
+    import pytest
+
+    with pytest.raises(ValueError, match="cut off"):
+        D.read_answer(_response('{"entries": [', stop_reason="max_tokens"))
+
+
+def test_a_backlog_is_taken_a_night_at_a_time_and_never_jams():
+    from iblu_keeper.jobs import digest as J
+
+    many = "\n".join(f"THINKING: thought {n}" for n in range(50))
+    backlog = [raw(many) for _ in range(5)]
+    batch = J.fit_batch(backlog)
+    assert batch == backlog[:2]  # 100 lines fit, 150 do not
+    # One oversized entry still goes, alone, or it would block the queue forever.
+    huge = raw("\n".join(f"THINKING: thought {n}" for n in range(500)))
+    assert J.fit_batch([huge, backlog[0]]) == [huge]
+
+
+def test_the_note_counts_only_what_lacked_his_words():
+    plan = D.apply_plan(
+        {"entries": [{"from": ["L99"], "content": "cites a line that is not there"}]},
+        lines(), [],
+    )
+    # L4 was logged as decided with no quote: 1. The made-up citation is a
+    # model error, recorded in `refused`, and is not his to hear about.
+    assert len(plan.refused) == 1
+    assert D.compose_note(plan).startswith("1 item was logged as decided")
