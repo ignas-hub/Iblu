@@ -31,7 +31,7 @@ logger = logging.getLogger("iblu_keeper.observations")
 
 SOURCES = (
     "judge", "composer", "weekly", "tick", "analyst", "collector", "sensecheck",
-    "digest",
+    "digest", "feed",
 )
 SEVERITIES = ("info", "warn", "error")
 

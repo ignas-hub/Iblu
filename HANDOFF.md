@@ -1,6 +1,6 @@
 # iblu-keeper — Handoff and decision record
 
-_Started 2026-06-10. Newest section: §36, 2026-12-28 — see the index below._
+_Started 2026-06-10. Newest section: §37, 2026-12-30 — see the index below._
 
 This began as the handoff after the first build session and became the decision
 record: what exists, what was validated against the real Google account, and —
@@ -64,6 +64,7 @@ characters of a 56,000-character file. When the result says
 | 34 | 2026-11-08 | Live publishing switched on, and recent_posts in social_publish |
 | 35 | 2026-11-24 | Rules: what Ignas tells Claude becomes a row, and every session reads it |
 | 36 | 2026-12-28 | The digest: his chats reach memory overnight, and only his quoted words become fact |
+| 37 | 2026-12-30 | The personal feed: measure for a week before building anything |
 
 There is no §11: the number was taken by a list item inside §10 and the
 sections carried on from 12. Code comments cite these numbers (`HANDOFF
@@ -1495,3 +1496,47 @@ after. (4) A failed note read is an observation, not a journal line.
 
 `context_log` now accepts `source="claude-project-new"`; rows already written
 with `source="claude"` are found by tag, so nothing needs back-filling.
+
+---
+
+## 37. The personal feed: measure for a week before building anything (2026-12-30)
+
+**What he decided (28 Dec 2026, brief handed over 30 Dec).** A feed of his own
+to replace evening Instagram: 15 posts a day and then it ends, one per phone
+screen, the author's own content as the post, every post showing what the
+author sells, his own dated progress as the last one. Sources X, Instagram and
+YouTube; data budget 20 US dollars a month, never raised; judging through
+Claude Code on the subscription, not the paid API; and one week of measurement
+before the app is built. The full brief is in the session of 30 Dec; the
+decisions reach memory through the digest (§36).
+
+**What exists.** Only the measurement. `feed/hn.py` collects, `feed/judge.py`
+holds the two passes, `feed/claude_code.py` asks through Claude Code,
+`jobs/feed_measure.py` runs `collect`, `judge`, `report`, `night`. Migration
+019: `feed_candidates` (every post offered, with both verdicts and the reasons)
+and `feed_runs` (counts and model usage per step).
+
+| rule | why |
+|---|---|
+| the first pass keeps when unsure | a post it drops is never read again |
+| a strict "pass" counts only with one of his four kinds, no broken rule, what the author sells, and a reason | the model words the judgement; the code decides whether it counts |
+| a candidate the judge skipped stays unjudged | never a guessed verdict |
+| an unreadable page is `unreadable`, not `fail` | the report must not count a paywall as a bad post |
+| `ANTHROPIC_API_KEY` is removed from Claude Code's environment | with it set the calls bill the API and "cost: 0" would be false |
+| his path is read from the governed `selection-criteria` entry at run time; without it nothing is judged | the criteria have one master |
+| pages are fetched only from public http(s) addresses, redirects re-checked | the URLs come from strangers |
+
+**Measured 2026-12-30.** Hacker News, one day: 1,106 stories published, 781
+with two or more points. Reddit's public endpoints answer 403 from this box.
+Neither Claude Code login on the box (`~/.claude`, `~/.claude-rc`) can run an
+unattended job: both report "not logged in", which is also why
+`iblu-remote-control.service` has been restarting. Unattended judging needs
+`CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`.
+
+**Not his decision yet.** Hacker News is a source the design session proposed
+and he has not confirmed. It is measured because it costs nothing and shows
+him nothing; whether it feeds the app is his call when the week's numbers exist.
+
+**Not built.** X, Instagram, YouTube collectors (each needs a key from him);
+the feed app; the feed hints; the daily "yours" post; the weekly inbox.
+
