@@ -237,3 +237,39 @@ def test_the_report_says_what_it_could_not_measure():
     text = M.render_report(rows, [], [])
     assert "300 candidates have not been judged at all yet" in text
     assert "cannot be measured" in text and "%" not in text
+
+
+class _Conn:
+    """Records what the job sends; rows come from `pending`."""
+
+    def __init__(self, pending):
+        self.pending, self.commits, self.updates = pending, 0, 0
+
+    def execute(self, sql, params=None):
+        if sql.lstrip().startswith("SELECT"):
+            return SimpleNamespace(fetchall=lambda: self.pending)
+        self.updates += 1
+        return SimpleNamespace(fetchone=lambda: None)
+
+    def transaction(self):
+        import contextlib
+        return contextlib.nullcontext()
+
+    def commit(self):
+        self.commits += 1
+
+
+def test_every_judged_batch_is_kept_even_if_a_later_one_kills_the_run(monkeypatch):
+    monkeypatch.setattr(judge, "PASS1_BATCH", 1)
+    conn = _Conn([dict(c) for c in CANDS])
+    calls = []
+
+    def ask(prompt, system, model):
+        calls.append(prompt)
+        if len(calls) == 2:
+            raise KeyboardInterrupt  # the process is killed mid-night
+        return '{"keep": [1]}', {"calls": 1}
+
+    with pytest.raises(KeyboardInterrupt):
+        M.run_pass1(conn, ask=ask)
+    assert conn.updates == 1 and conn.commits == 1

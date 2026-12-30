@@ -179,6 +179,9 @@ def run_pass1(conn, ask=claude_code.ask) -> tuple[dict, dict]:
                     "UPDATE feed_candidates SET pass1 = %s, pass1_at = now() "
                     "WHERE id = %s AND pass1 IS NULL", (verdict, cid),
                 )
+        # Kept at once: a night is an hour of model calls, and a run that dies
+        # at batch forty must not lose the thirty-nine it already paid for.
+        conn.commit()
         counts["seen"] += len(verdicts)
         counts["kept"] += sum(1 for v in verdicts.values() if v == "keep")
     return counts, usage
@@ -204,6 +207,7 @@ def run_pass2(conn, path: str, ask=claude_code.ask, read=text_for) -> tuple[dict
                     "pass2_report = %s WHERE id = %s",
                     (Jsonb({"why": str(exc)}), candidate["id"]),
                 )
+            conn.commit()
             counts["unreadable"] += 1
     system = judge.pass2_system(path, STAGE)
     for batch in _batches(readable, judge.PASS2_BATCH):
@@ -223,6 +227,9 @@ def run_pass2(conn, path: str, ask=claude_code.ask, read=text_for) -> tuple[dict
                     "UPDATE feed_candidates SET pass2 = %s, pass2_report = %s, pass2_at = now() "
                     "WHERE id = %s AND pass2 IS NULL", (report["verdict"], Jsonb(report), cid),
                 )
+        # Kept at once: a night is an hour of model calls, and a run that dies
+        # at batch forty must not lose the thirty-nine it already paid for.
+        conn.commit()
         counts["judged"] += len(reports)
         counts["passed"] += sum(1 for r in reports.values() if r["verdict"] == "pass")
         counts["overruled"] += sum(1 for r in reports.values() if r["overruled"])
