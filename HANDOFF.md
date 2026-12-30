@@ -1523,6 +1523,7 @@ and `feed_runs` (counts and model usage per step).
 | a candidate the judge skipped stays unjudged | never a guessed verdict |
 | an unreadable page is `unreadable`, not `fail` | the report must not count a paywall as a bad post |
 | `ANTHROPIC_API_KEY` is removed from Claude Code's environment | with it set the calls bill the API and "cost: 0" would be false |
+| a product post passes only when the text shows somebody sells it or lives from it (`business`), and "on his path" needs that too | his decision, 30 Dec 2026, after the first run passed 57 of 162 and 39 of them were free developer tools: "Products pass only if someone sells them or lives from them; hobby tools fail" |
 | his path is read from the governed `selection-criteria` entry at run time; without it nothing is judged | the criteria have one master |
 | pages are fetched only from public http(s) addresses, redirects re-checked | the URLs come from strangers |
 

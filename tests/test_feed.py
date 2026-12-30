@@ -273,3 +273,30 @@ def test_every_judged_batch_is_kept_even_if_a_later_one_kills_the_run(monkeypatc
     with pytest.raises(KeyboardInterrupt):
         M.run_pass1(conn, ask=ask)
     assert conn.updates == 1 and conn.commits == 1
+
+
+# ---- his decision of 2026-12-30: a product needs a business behind it --------
+
+
+def test_a_product_nobody_sells_or_lives_from_does_not_pass():
+    got = judge.pass2_apply(verdict(kind="admirable_product", business=False), CANDS)[1]
+    assert got["verdict"] == "fail" and "no_business_behind_it" in got["fails"]
+    assert "business" in got["overruled"]
+    # Missing is not yes: the judge has to say it.
+    assert judge.pass2_apply(verdict(kind="admirable_product"), CANDS)[1]["verdict"] == "fail"
+
+
+def test_a_product_someone_sells_passes_and_fun_needs_no_business():
+    sold = judge.pass2_apply(verdict(kind="admirable_product", business=True, sells="a repair book"), CANDS)[1]
+    assert sold["verdict"] == "pass" and sold["business"] is True
+    assert judge.pass2_apply(verdict(kind="fun", business=False), CANDS)[1]["verdict"] == "pass"
+
+
+def test_on_his_path_needs_a_business_too():
+    got = judge.pass2_apply(verdict(kind="fun", business=False, on_his_path=True), CANDS)[1]
+    assert got["on_his_path"] is False
+
+
+def test_the_strict_instructions_state_the_business_rule():
+    system = judge.pass2_system("p", "s")
+    assert "no_business_behind_it" in system and '"business"' in system

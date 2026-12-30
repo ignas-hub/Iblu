@@ -40,7 +40,7 @@ PASS1_MODEL = os.environ.get("FEED_PASS1_MODEL", "haiku")
 PASS2_MODEL = os.environ.get("FEED_PASS2_MODEL", "sonnet")
 # He sets his stage himself; it is never inferred (his decision, 2026-12-28).
 STAGE = os.environ.get("FEED_STAGE", "choosing an idea")
-MAX_PASS2_PER_RUN = 200
+MAX_PASS2_PER_RUN = 400
 LOCAL = ZoneInfo("Europe/Zagreb")
 
 SOURCES = {hn.SOURCE: hn.collect}

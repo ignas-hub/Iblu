@@ -32,6 +32,9 @@ FAILS = (
     "generic_advice",               # advice anyone could have written, no experience behind it
     "ai_written",                   # reads as machine-written filler
     "too_thin",                     # nothing to read once opened
+    # His decision, 2026-12-30: "Products pass only if someone sells them or
+    # lives from them; hobby tools fail."
+    "no_business_behind_it",
 )
 
 PASS1_BATCH = 120
@@ -79,7 +82,10 @@ author.
 A post PASSES only if the author's own text is one of these kinds:
 - failure_story: an honest builder story, failures and their reasons included
 - ordinary_day: what an ordinary day or month looks like for a calm small founder
-- admirable_product: a well-made product, shown by the person who made it
+- admirable_product: a well-made product, shown by the person who made it,
+  that the text shows somebody sells or lives from. A free hobby project, an
+  open-source tool with nothing for sale, a demo or an experiment is NOT this
+  kind, however well made: fail it with no_business_behind_it
 - fun: pure fun for a person who builds things
 
 and breaks none of these rules (use these exact codes in "fails"):
@@ -94,16 +100,21 @@ and breaks none of these rules (use these exact codes in "fails"):
 - generic_advice: advice with no lived experience behind it
 - ai_written: reads as machine-written filler
 - too_thin: nothing to read once opened
+- no_business_behind_it: a product post where the text shows nobody selling it
+  or living from it
 
 You cannot detect a lie, only its markers. Say so in "why" when it matters.
 
 Return ONLY a JSON object:
 {{"verdicts": [{{"id": <id>, "verdict": "pass" | "fail", "kind": "failure_story" |
 "ordinary_day" | "admirable_product" | "fun" | null, "fails": ["<code>", ...],
-"on_his_path": true | false, "sells": "<what the author sells, in a few words, or
+"business": true | false, "on_his_path": true | false, "sells": "<what the author sells, in a few words, or
 'nothing' if the text shows nothing for sale>", "why": "<one or two plain
 sentences on what in the text decided it>"}}]}}
-One verdict for every id given."""
+"business" is true only when the text itself shows the author sells this or
+lives from it. "on_his_path" is true only when the text also shows a small or
+solo, self-funded business whose buyers buy without a sales call; a free tool
+is never on his path. One verdict for every id given."""
 
 
 def _loads(text: str) -> dict:
@@ -189,6 +200,7 @@ def pass2_apply(answer_text: str, candidates: list[dict]) -> dict[int, dict]:
         sells = str(item.get("sells") or "").strip()
         why = str(item.get("why") or "").strip()
         said = "pass" if item.get("verdict") == "pass" else "fail"
+        business = item.get("business") is True
 
         overruled = None
         if said == "pass":
@@ -200,11 +212,15 @@ def pass2_apply(answer_text: str, candidates: list[dict]) -> dict[int, dict]:
                 overruled = "the judge passed it without saying what the author sells"
             elif not why:
                 overruled = "the judge passed it without a reason"
+            elif kind == "admirable_product" and not business:
+                overruled = "the judge passed a product with no business behind it"
+                fails = fails + ["no_business_behind_it"]
         out[cid] = {
             "verdict": "fail" if overruled else said,
             "kind": kind,
             "fails": fails,
-            "on_his_path": item.get("on_his_path") is True,
+            "business": business,
+            "on_his_path": business and item.get("on_his_path") is True,
             "sells": sells,
             "why": why,
             "overruled": overruled,
